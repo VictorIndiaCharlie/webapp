@@ -11,9 +11,6 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
-    # AWS_REGION is intentionally a plain env var, NOT a secret:
-    # GitHub masks secret values in logs, which turned the ALB DNS name
-    # in the output into "anagram-alb-977742027.***.elb.amazonaws.com".
     env:
       AWS_REGION: eu-central-1
     steps:
@@ -46,11 +43,9 @@ jobs:
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           echo "STATE_BUCKET=anagram-tfstate-${ACCOUNT_ID}" >> $GITHUB_ENV
-          echo "ECR_REGISTRY=${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com" >> $GITHUB_ENV
 
       # The state bucket is the Terraform backend and is NOT created by Terraform.
       # It must exist before `terraform init` on a fresh account.
-      # (Must live in eu-central-1 to match the backend region in providers.tf.)
       - name: Ensure State Bucket Exists
         run: |
           aws s3api head-bucket --bucket "${STATE_BUCKET}" 2>/dev/null || \
@@ -62,27 +57,7 @@ jobs:
         working-directory: ./terraform
         run: terraform init -backend-config="bucket=${{ env.STATE_BUCKET }}"
 
-      # FIX: The artifacts bucket (module.artifact) and ECR repos (module.ecr) are
-      # created BY Terraform, so they must be provisioned before the S3 upload
-      # and docker push below. This mirrors terraform/deploy.sh.
-      # module.iam is pulled in automatically as a dependency of module.artifact.
-      - name: Terraform Pre-Apply (ECR + Artifact Bucket)
-        working-directory: ./terraform
-        run: terraform apply -auto-approve -target=module.ecr -target=module.artifact
-
-      # --- Build and Push to ECR (repos now exist) ---
-      - name: Build and Push Docker Images
-        run: |
-          aws ecr get-login-password --region "${AWS_REGION}" | docker login --username AWS --password-stdin "${ECR_REGISTRY}"
-          docker build -t ${{ env.ECR_REGISTRY }}/anagram-backend:latest ./backend
-          docker build -t ${{ env.ECR_REGISTRY }}/anagram-frontend:latest ./frontend
-          docker build -t ${{ env.ECR_REGISTRY }}/anagram-nginx:latest ./nginx
-          
-          docker push ${{ env.ECR_REGISTRY }}/anagram-backend:latest
-          docker push ${{ env.ECR_REGISTRY }}/anagram-frontend:latest
-          docker push ${{ env.ECR_REGISTRY }}/anagram-nginx:latest
-
+      # Terraform builds and pushes images via the Docker Provider, then provisions the EC2s.
       - name: Terraform Apply
         working-directory: ./terraform
         run: terraform apply -auto-approve -var "code_hash=${CODE_HASH}"
-
