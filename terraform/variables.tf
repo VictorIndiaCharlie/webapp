@@ -17,15 +17,14 @@ variable "postgres_password" {
   default     = "change-me-in-production"
 }
 
-
 variable "alert_email" {
   description = "Email address for monitoring alerts (optional)"
   type        = string
   default     = ""
+}
 
 variable "code_hash" {
-  description = "SHA256 of backend+frontend+nginx source. Changing it replaces the app EC2 instances so they pull the fresh images."
+  description = "Hash of the code to trigger deployments"
   type        = string
-  default     = "0"
-
+  default     = ""
 }

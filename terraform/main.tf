@@ -20,6 +20,50 @@ module "ecr" {
   aws_region = var.aws_region
 }
 
+resource "docker_image" "backend" {
+  name = "${module.ecr.registry_url}/anagram-backend:latest"
+  build {
+    context = "${path.module}/../backend"
+  }
+  keep_locally = true
+  triggers = {
+    always_run = timestamp()
+  }
+}
+resource "docker_registry_image" "backend" {
+  name = docker_image.backend.name
+}
+
+# Build Frontend Image
+resource "docker_image" "frontend" {
+  name = "${module.ecr.registry_url}/anagram-frontend:latest"
+  build {
+    context = "${path.module}/../frontend"
+  }
+  keep_locally = true
+  triggers = {
+    always_run = timestamp()
+  }
+}
+resource "docker_registry_image" "frontend" {
+  name = docker_image.frontend.name
+}
+
+# Build Nginx Image
+resource "docker_image" "nginx" {
+  name = "${module.ecr.registry_url}/anagram-nginx:latest"
+  build {
+    context = "${path.module}/../nginx"
+  }
+  keep_locally = true
+  triggers = {
+    always_run = timestamp()
+  }
+}
+resource "docker_registry_image" "nginx" {
+  name = docker_image.nginx.name
+}
+
 module "ec2" {
   source                = "./modules/ec2"
   project_name          = var.project_name
@@ -37,7 +81,11 @@ module "ec2" {
 
   # Instances only boot AFTER docker build+push completes (deploy script order),
   # but we also wait for the ECR repos to exist so a fresh apply can't race.
-  depends_on = [module.ecr]
+ depends_on = [
+    docker_registry_image.backend,
+    docker_registry_image.frontend,
+    docker_registry_image.nginx
+  ]
 }
 
 module "alb" {
@@ -55,4 +103,3 @@ module "monitoring" {
   alb_arn_suffix = module.alb.alb_arn_suffix
   alert_email    = var.alert_email
 }
-
