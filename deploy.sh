@@ -37,7 +37,7 @@ aws s3api head-bucket --bucket "$STATE_BUCKET" 2>/dev/null || \
 
 # 2. Run Terraform (It will build, push, and provision everything)
 echo "▶ 2. Running Terraform Apply..."
-=======
+
 # 2. Initialize Terraform
 echo "[2] Initializing Terraform..."
 cd terraform
