@@ -86,3 +86,78 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx_errors" {
     LoadBalancer = var.alb_arn_suffix
   }
 }
+
+resource "aws_cloudwatch_event_rule" "sg_change_rule" {
+  name        = "${var.project_name}-sg-change-rule"
+  description = "Capture Security Group ingress/egress changes"
+
+  event_pattern = jsonencode({
+    source      = ["aws.ec2"]
+    detail-type = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventSource = ["ec2.amazonaws.com"]
+      eventName = [
+        "AuthorizeSecurityGroupIngress",
+        "AuthorizeSecurityGroupEgress",
+        "RevokeSecurityGroupIngress",
+        "RevokeSecurityGroupEgress",
+        "CreateSecurityGroup",
+        "DeleteSecurityGroup"
+      ]
+    }
+  })
+}
+
+# 2. IAM Role for the SG Lambda Function
+resource "aws_iam_role" "sg_monitor_lambda_role" {
+  name = "${var.project_name}-sg-monitor-lambda-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+    }]
+  })
+}
+
+# Attach basic logging permissions to the SG Lambda
+resource "aws_iam_role_policy_attachment" "sg_monitor_lambda_basic" {
+  role       = aws_iam_role.sg_monitor_lambda_role.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# 3. Archive the SG Lambda Python file
+data "archive_file" "sg_monitor_zip" {
+  type        = "zip"
+  source_file = "${path.module}/lambda_sg_monitor.py"
+  output_path = "${path.module}/lambda_sg_monitor.zip"
+}
+
+# 4. The SG Lambda Function
+resource "aws_lambda_function" "sg_monitor" {
+  filename         = data.archive_file.sg_monitor_zip.output_path
+  function_name    = "${var.project_name}-sg-monitor"
+  role             = aws_iam_role.sg_monitor_lambda_role.arn
+  handler          = "lambda_sg_monitor.lambda_handler"
+  runtime          = "python3.12"
+  source_code_hash = data.archive_file.sg_monitor_zip.output_base64sha256
+  timeout          = 10
+}
+
+# 5. Permission for EventBridge to invoke the SG Lambda
+resource "aws_lambda_permission" "allow_eventbridge_sg" {
+  statement_id  = "AllowExecutionFromEventBridgeSG"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.sg_monitor.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.sg_change_rule.arn
+}
+
+# 6. Connect the EventBridge Rule to the SG Lambda Function
+resource "aws_cloudwatch_event_target" "sg_monitor_target" {
+  rule      = aws_cloudwatch_event_rule.sg_change_rule.name
+  target_id = "SGMonitorLambda"
+  arn       = aws_lambda_function.sg_monitor.arn
+}
+

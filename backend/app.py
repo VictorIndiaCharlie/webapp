@@ -327,6 +327,12 @@ def get_anagrams(
         },
     }
 
+@app.get("/api/words/all")
+def list_all_words():
+    with db_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT word FROM words ORDER BY word ASC;")
+        rows = [r[0] for r in cur.fetchall()]
+    return {"count": len(rows), "words": rows}
 
 @app.get("/api/words/random")
 def random_word():

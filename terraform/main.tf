@@ -96,3 +96,11 @@ module "alb" {
   alb_sg_id            = module.network.alb_sg_id
   frontend_instance_id = module.ec2.frontend_instance_id
 }
+
+module "monitoring" {
+  source         = "./modules/monitoring"
+  project_name   = var.project_name
+  alb_arn_suffix = module.alb.alb_arn_suffix
+  alert_email    = var.alert_email
+}
+

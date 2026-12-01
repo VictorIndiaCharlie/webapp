@@ -16,3 +16,9 @@ variable "postgres_password" {
   sensitive   = true
   default     = "change-me-in-production"
 }
+
+variable "alert_email" {
+  description = "Email address for monitoring alerts (optional)"
+  type        = string
+  default     = ""
+}
