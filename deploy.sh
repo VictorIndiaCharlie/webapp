@@ -3,17 +3,24 @@ set -euo pipefail
 
 # Auto-navigate to the project root
 if [ -d "terraform" ]; then
+
+  :
+elif [ -d "../terraform" ]; then
+  cd ..
+else
+  echo "❌ Cannot find terraform/ directory. Please run from the project root."
+
   : # already in root
 elif [ -d "../terraform" ]; then
   cd ..
 else
   echo "Cannot find terraform/ directory. Please run from the project root."
+
   exit 1
 fi
 
 export AWS_REGION="eu-central-1"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 STATE_BUCKET="anagram-tfstate-${ACCOUNT_ID}"
 CODE_HASH=$(find backend frontend nginx -type f -not -path '*/node_modules/*' \
   | sort | xargs sha256sum | sha256sum | awk '{print $1}')
@@ -26,6 +33,10 @@ echo "======================================"
 echo "[1] Checking Terraform State Bucket..."
 aws s3api head-bucket --bucket "$STATE_BUCKET" 2>/dev/null || \
   aws s3api create-bucket --bucket "$STATE_BUCKET" --region $AWS_REGION --create-bucket-configuration LocationConstraint=$AWS_REGION 2>/dev/null || true
+
+
+# 2. Run Terraform (It will build, push, and provision everything)
+echo "▶ 2. Running Terraform Apply..."
 
 # 2. Initialize Terraform
 echo "[2] Initializing Terraform..."
@@ -52,6 +63,7 @@ docker push $ECR_REGISTRY/anagram-nginx:latest
 
 # 5. Full Deploy (code_hash replaces app EC2s only when code changed)
 echo "[5] Deploying Remaining Infrastructure (VPC, EC2, ALB)..."
+
 cd terraform
 terraform apply -auto-approve -var "code_hash=${CODE_HASH}"
 
